@@ -1,4 +1,8 @@
+import { Fragment } from "react";
+
 import { PortableText } from "@portabletext/react";
+
+import SectionDivider from "@/components/SectionDivider";
 
 import CaseStudyMedia from "./CaseStudyMedia";
 
@@ -168,31 +172,39 @@ export default function CaseStudyContent({
             }
 
             return (
-              <section
+              <Fragment
                 key={section._key}
-                id={id}
-                className="case-study-section"
               >
 
-                <h2 className="case-study-section-title">
-                  {section.title}
-                </h2>
+                <SectionDivider className="case-study-divider" />
 
 
-                <div className="case-study-section-content">
+                <section
+                  id={id}
+                  className="case-study-section"
+                >
 
-                  {section.content?.map(
-                    (block) => (
-                      <ContentBlock
-                        key={block._key}
-                        block={block}
-                      />
-                    )
-                  )}
+                  <h2 className="case-study-section-title">
+                    {section.title}
+                  </h2>
 
-                </div>
 
-              </section>
+                  <div className="case-study-section-content">
+
+                    {section.content?.map(
+                      (block) => (
+                        <ContentBlock
+                          key={block._key}
+                          block={block}
+                        />
+                      )
+                    )}
+
+                  </div>
+
+                </section>
+
+              </Fragment>
             );
           }
         )}

@@ -164,6 +164,333 @@ const caseStudyMediaItem =
 
 
 /* ================================================================
+   PACKAGING PROJECT PAGE
+
+   Packaging & Custom Graphics items can have their own
+   project page, laid out from a fixed template. Each media
+   slot below is one position in that template; empty slots
+   show a placeholder on the website.
+================================================================ */
+
+const isPackaging =
+  (parent: unknown) =>
+    (parent as { category?: string } | undefined)
+      ?.category ===
+    "packaging-designs";
+
+
+function projectMediaSlot(
+  name: string,
+  title: string
+) {
+  return defineField({
+    name,
+
+    title,
+
+    type:
+      "object",
+
+    options: {
+      collapsible:
+        true,
+
+      collapsed:
+        true,
+    },
+
+    fields: [
+      defineField({
+        name:
+          "mediaType",
+
+        title:
+          "Media Type",
+
+        type:
+          "string",
+
+        options: {
+          list: [
+            {
+              title:
+                "Image / GIF",
+
+              value:
+                "image",
+            },
+
+            {
+              title:
+                "Video",
+
+              value:
+                "video",
+            },
+          ],
+
+          layout:
+            "radio",
+
+          direction:
+            "horizontal",
+        },
+
+        initialValue:
+          "image",
+      }),
+
+
+      defineField({
+        name:
+          "image",
+
+        title:
+          "Image / GIF",
+
+        type:
+          "image",
+
+        hidden:
+          ({ parent }) =>
+            parent?.mediaType ===
+            "video",
+      }),
+
+
+      defineField({
+        name:
+          "video",
+
+        title:
+          "Video",
+
+        type:
+          "file",
+
+        options: {
+          accept:
+            "video/*",
+        },
+
+        hidden:
+          ({ parent }) =>
+            parent?.mediaType !==
+            "video",
+      }),
+
+
+      defineField({
+        name:
+          "alt",
+
+        title:
+          "Alternative Text",
+
+        type:
+          "string",
+      }),
+    ],
+  });
+}
+
+
+const projectPageFields = [
+  defineField({
+    name:
+      "projectSlug",
+
+    title:
+      "Project Page Slug",
+
+    type:
+      "slug",
+
+    description:
+      "Gives this item its own project page. Leave empty to keep it as a gallery image only.",
+
+    options: {
+      source:
+        "title",
+
+      maxLength:
+        96,
+    },
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectBrand",
+
+    title:
+      "Project Page – Brand Name",
+
+    type:
+      "string",
+
+    description:
+      "Shown in bold at the start of the intro, e.g. VELORA.",
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectIntro",
+
+    title:
+      "Project Page – Intro",
+
+    type:
+      "text",
+
+    rows:
+      3,
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectGoal",
+
+    title:
+      "Project Page – Goal",
+
+    type:
+      "text",
+
+    rows:
+      3,
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectResearch",
+
+    title:
+      "Project Page – Research",
+
+    type:
+      "text",
+
+    rows:
+      3,
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectResult",
+
+    title:
+      "Project Page – Result",
+
+    type:
+      "text",
+
+    rows:
+      3,
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+  }),
+
+
+  defineField({
+    name:
+      "projectMedia",
+
+    title:
+      "Project Page – Media",
+
+    description:
+      "Each slot is one position on the project page, from top to bottom. The \"View here\" button at the bottom uses this item's Live Link.",
+
+    type:
+      "object",
+
+    hidden:
+      ({ parent }) =>
+        !isPackaging(parent),
+
+    fields: [
+      projectMediaSlot(
+        "hero",
+        "1. Hero – full width, top of the page"
+      ),
+
+      projectMediaSlot(
+        "goal",
+        "2. Full width – after Goal"
+      ),
+
+      projectMediaSlot(
+        "pairOneLeft",
+        "3. Side by side – left"
+      ),
+
+      projectMediaSlot(
+        "pairOneRight",
+        "4. Side by side – right"
+      ),
+
+      projectMediaSlot(
+        "research",
+        "5. Full width – before Research"
+      ),
+
+      projectMediaSlot(
+        "resultOne",
+        "6. Full width – after Result"
+      ),
+
+      projectMediaSlot(
+        "resultTwo",
+        "7. Full width"
+      ),
+
+      projectMediaSlot(
+        "banner",
+        "8. Banner strip – full width"
+      ),
+
+      projectMediaSlot(
+        "pairTwoLeft",
+        "9. Side by side – left, bottom"
+      ),
+
+      projectMediaSlot(
+        "pairTwoRight",
+        "10. Side by side – right, bottom"
+      ),
+    ],
+  }),
+];
+
+
+/* ================================================================
    CONTENT BLOCK
 ================================================================ */
 
@@ -521,12 +848,12 @@ export const designItem =
         options: {
           list: [
             {
-              title: "Case studies",
+              title: "Case Studies",
               value: "case-studies",
             },
 
             {
-              title: "Product",
+              title: "Product Design",
               value: "product",
             },
 
@@ -536,18 +863,18 @@ export const designItem =
             },
 
             {
-              title: "Brand",
+              title: "Launch Videos",
+              value: "launch-videos",
+            },
+
+            {
+              title: "Brand Identity",
               value: "brand",
             },
 
             {
-              title: "Poster",
-              value: "poster",
-            },
-
-            {
-              title: "Custom Graphics",
-              value: "custom-graphics",
+              title: "Packaging & Custom Graphics",
+              value: "packaging-designs",
             },
 
             {
@@ -556,33 +883,8 @@ export const designItem =
             },
 
             {
-              title: "Print Out",
+              title: "Printouts",
               value: "print-out",
-            },
-
-            {
-              title: "Explorations",
-              value: "explorations",
-            },
-
-            {
-              title: "Icons",
-              value: "icons",
-            },
-
-            {
-              title: "Video Editing",
-              value: "video-editing",
-            },
-
-            {
-              title: "Motion Graphics",
-              value: "motion-graphics",
-            },
-
-            {
-              title: "Packaging Designs",
-              value: "packaging-designs",
             },
           ],
         },
@@ -590,6 +892,26 @@ export const designItem =
         validation:
           (Rule) =>
             Rule.required(),
+      }),
+
+
+      defineField({
+        name:
+          "showInAll",
+
+        title:
+          "Show in “All”",
+
+        type:
+          "boolean",
+
+        description:
+          "On: appears in the All tab and its own category. Off: only in its own category.",
+
+        // Items saved before this switch existed have no value
+        // and still show in All (the query treats empty as on).
+        initialValue:
+          true,
       }),
 
 
@@ -846,6 +1168,46 @@ export const designItem =
 
       defineField({
         name:
+          "projectLink",
+
+        title:
+          "Live Link",
+
+        type:
+          "url",
+
+        description:
+          "Optional. Link to the live website or product. It opens in a new tab.",
+
+        validation:
+          (Rule) =>
+            Rule.uri({
+              scheme: ["http", "https"],
+            }),
+      }),
+
+
+      defineField({
+        name:
+          "projectLinkLabel",
+
+        title:
+          "Live Link Button Text",
+
+        type:
+          "string",
+
+        description:
+          "Optional. Defaults to \"Visit website\".",
+
+        hidden:
+          ({ parent }) =>
+            !parent?.projectLink,
+      }),
+
+
+      defineField({
+        name:
           "order",
 
         title:
@@ -1085,6 +1447,9 @@ export const designItem =
               }
             ),
       }),
+
+
+      ...projectPageFields,
     ],
 
 

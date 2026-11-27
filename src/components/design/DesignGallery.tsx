@@ -6,6 +6,16 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+import ProjectLink from "@/components/gallery/ProjectLink";
+
+import CardActions from "@/components/gallery/CardActions";
+
+import CardCategory from "@/components/gallery/CardCategory";
+
+import {
+  designCategories,
+} from "@/data/designCategories";
+
 import HomeGallery, {
   type HomeGalleryItem,
 } from "@/components/home/HomeGallery";
@@ -18,13 +28,53 @@ export type DesignItem =
     caseStudySlug?: {
       current?: string;
     };
+
+    projectSlug?: {
+      current?: string;
+    };
   };
+
+
+/*
+ * Packaging items with a project page open it
+ * instead of the lightbox.
+ */
+
+function projectHref(
+  item: DesignItem
+) {
+  const slug =
+    item.projectSlug?.current;
+
+  return item.category ===
+    "packaging-designs" && slug
+    ? `/design/packaging-designs/${slug}`
+    : undefined;
+}
+
+
+function findCategory(
+  item: DesignItem
+) {
+  return designCategories.find(
+    (category) =>
+      category.slug ===
+      item.category
+  );
+}
 
 
 export default function DesignGallery({
   items,
+  showCategories = false,
 }: {
   items: DesignItem[];
+
+  /*
+   * Used on "All" to label each card
+   * with its category.
+   */
+  showCategories?: boolean;
 }) {
   /*
   |--------------------------------------------------------------------------
@@ -88,13 +138,22 @@ export default function DesignGallery({
                   ? `/design/case-studies/${slug}`
                   : "#";
 
+              const category =
+                showCategories
+                  ? findCategory(item)
+                  : undefined;
+
 
               return (
                 <article
                   key={
                     item._id
                   }
-                  className="portfolio-grid-cell case-study-grid-cell"
+                  className={
+                    category
+                      ? "portfolio-grid-cell case-study-grid-cell portfolio-grid-cell-tagged"
+                      : "portfolio-grid-cell case-study-grid-cell"
+                  }
                 >
 
                   <Link
@@ -159,7 +218,17 @@ export default function DesignGallery({
                     )}
 
 
-                    {/* CASE STUDY CTA */}
+                  </Link>
+
+
+                  {/* HOVER ACTIONS */}
+
+                  <CardActions>
+
+                    {/*
+                     * Not a link itself: clicks pass
+                     * through to the card underneath.
+                     */}
 
                     <span className="case-study-cta">
 
@@ -168,13 +237,39 @@ export default function DesignGallery({
                       </span>
 
                       <ArrowRight
-                        size={22}
+                        size={20}
                         strokeWidth={1.8}
                       />
 
                     </span>
 
-                  </Link>
+
+                    {item.projectLink && (
+
+                      <ProjectLink
+                        href={
+                          item.projectLink
+                        }
+                        label={
+                          item.projectLinkLabel
+                        }
+                        title={
+                          item.title
+                        }
+                      />
+
+                    )}
+
+                  </CardActions>
+
+
+                  {category && (
+
+                    <CardCategory
+                      category={category}
+                    />
+
+                  )}
 
                 </article>
               );
@@ -195,6 +290,19 @@ export default function DesignGallery({
         <HomeGallery
           items={
             regularDesigns
+          }
+          getHref={(item) =>
+            projectHref(
+              item as DesignItem
+            )
+          }
+          getCategory={
+            showCategories
+              ? (item) =>
+                  findCategory(
+                    item as DesignItem
+                  )
+              : undefined
           }
         />
 

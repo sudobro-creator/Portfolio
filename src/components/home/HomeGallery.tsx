@@ -5,7 +5,10 @@ import {
   useState,
 } from "react";
 
+import Link from "next/link";
+
 import {
+  ArrowRight,
   Pause,
   Play,
   Volume2,
@@ -19,6 +22,13 @@ import {
 
 import GalleryMedia from "@/components/gallery/GalleryMedia";
 import InteractiveEmbed from "@/components/gallery/InteractiveEmbed";
+import ProjectLink from "@/components/gallery/ProjectLink";
+import CardActions from "@/components/gallery/CardActions";
+import CardCategory from "@/components/gallery/CardCategory";
+
+import type {
+  DesignCategory,
+} from "@/data/designCategories";
 
 
 export type HomeGalleryItem = {
@@ -57,6 +67,10 @@ export type HomeGalleryItem = {
   };
 
   embedUrl?: string;
+
+  projectLink?: string;
+
+  projectLinkLabel?: string;
 };
 
 
@@ -172,8 +186,26 @@ function ExpandedVideo({
 
 export default function HomeGallery({
   items,
+  getCategory,
+  getHref,
 }: {
   items: HomeGalleryItem[];
+
+  /*
+   * When given, each card shows its
+   * category label underneath it.
+   */
+  getCategory?: (
+    item: HomeGalleryItem
+  ) => DesignCategory | undefined;
+
+  /*
+   * When it returns a link, the card opens that page
+   * instead of the lightbox.
+   */
+  getHref?: (
+    item: HomeGalleryItem
+  ) => string | undefined;
 }) {
   const [
     selectedItem,
@@ -253,6 +285,114 @@ export default function HomeGallery({
               ?.asset
               ?.url;
 
+          const category =
+            getCategory?.(item);
+
+          const cellClass =
+            category
+              ? "portfolio-grid-cell portfolio-grid-cell-tagged"
+              : "portfolio-grid-cell";
+
+          const extras = (
+            <>
+              {item.projectLink && (
+                <CardActions>
+                  <ProjectLink
+                    href={item.projectLink}
+                    label={item.projectLinkLabel}
+                    title={item.title}
+                  />
+                </CardActions>
+              )}
+
+              {category && (
+                <CardCategory
+                  category={category}
+                />
+              )}
+            </>
+          );
+
+
+          /* CARD WITH ITS OWN PAGE */
+
+          const href =
+            getHref?.(item);
+
+          if (
+            href &&
+            (
+              (item.mediaType === "image" && imageUrl) ||
+              (item.mediaType === "video" && videoUrl)
+            )
+          ) {
+            return (
+              <article
+                key={item._id}
+                className={cellClass}
+              >
+                <Link
+                  href={href}
+                  className="case-study-card"
+                  aria-label={`View ${item.title} project`}
+                >
+                  {item.mediaType === "image" ? (
+                    <img
+                      src={imageUrl}
+                      alt={
+                        item.alt ||
+                        item.title
+                      }
+                      loading="lazy"
+                      className="case-study-media"
+                    />
+                  ) : (
+                    <video
+                      src={videoUrl}
+                      className="case-study-media"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                    />
+                  )}
+                </Link>
+
+                <CardActions>
+                  {/*
+                   * Not a link itself: clicks pass
+                   * through to the card underneath.
+                   */}
+                  <span className="case-study-cta">
+                    <span>
+                      View project
+                    </span>
+
+                    <ArrowRight
+                      size={20}
+                      strokeWidth={1.8}
+                    />
+                  </span>
+
+                  {item.projectLink && (
+                    <ProjectLink
+                      href={item.projectLink}
+                      label={item.projectLinkLabel}
+                      title={item.title}
+                    />
+                  )}
+                </CardActions>
+
+                {category && (
+                  <CardCategory
+                    category={category}
+                  />
+                )}
+              </article>
+            );
+          }
+
 
           /* INTERACTIVE PROJECT / COMPONENT */
 
@@ -263,12 +403,14 @@ export default function HomeGallery({
             return (
               <article
                 key={item._id}
-                className="portfolio-grid-cell"
+                className={cellClass}
               >
                 <InteractiveEmbed
                   src={item.embedUrl}
                   title={item.title}
                 />
+
+                {extras}
               </article>
             );
           }
@@ -284,7 +426,7 @@ export default function HomeGallery({
             return (
               <article
                 key={item._id}
-                className="portfolio-grid-cell"
+                className={cellClass}
               >
                 <GalleryMedia
                   type="image"
@@ -299,6 +441,8 @@ export default function HomeGallery({
                     )
                   }
                 />
+
+                {extras}
               </article>
             );
           }
@@ -314,7 +458,7 @@ export default function HomeGallery({
             return (
               <article
                 key={item._id}
-                className="portfolio-grid-cell"
+                className={cellClass}
               >
                 <GalleryMedia
                   type="video"
@@ -329,6 +473,8 @@ export default function HomeGallery({
                     )
                   }
                 />
+
+                {extras}
               </article>
             );
           }

@@ -18,9 +18,15 @@ import type {
 
 export default function CaseStudySidebar({
   sections,
+  backHref = "/design/case-studies",
+  backLabel = "Back to Case Studies",
 }: {
   sections:
     CaseStudySection[];
+
+  backHref?: string;
+
+  backLabel?: string;
 }) {
   const firstAnchor =
     sections[0]
@@ -192,7 +198,7 @@ export default function CaseStudySidebar({
     <aside className="case-study-sidebar">
 
       <Link
-        href="/design/case-studies"
+        href={backHref}
         className="case-study-back"
       >
 
@@ -203,7 +209,7 @@ export default function CaseStudySidebar({
 
 
         <span>
-          Back to Case Studies
+          {backLabel}
         </span>
 
       </Link>

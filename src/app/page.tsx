@@ -7,6 +7,8 @@ import HomeGallery, {
   type HomeGalleryItem,
 } from "@/components/home/HomeGallery";
 
+import HomeSections from "@/components/home/HomeSections";
+
 import SidebarFooter from "@/components/SidebarFooter";
 
 import {
@@ -40,30 +42,30 @@ export default async function Home() {
         <div className="profile-content">
 
           <p className="role">
-            Staff Product Designer · Product Strategy · Systems
+            Product Designer — UX & AI Design Systems
           </p>
 
 
-          <h1 className="hero-title">
+          <h1>
 
-            I design products
+            I design products,
 
             <br />
 
             <span>
-              make complex things
+              then build them
             </span>
 
             <br />
 
-            feel simple.
+            with AI agents.
 
           </h1>
 
 
           <p className="hero-description">
 
-            I’m a Product Designer and Design Engineer. I solve product problems, design how things should work, and get involved in building them too.
+            I’m a Product Designer and Design Engineer. I solve product problems, design how things should work, and get involved in building them too. I also take ideas from Figma to a working product myself, with Claude, Cursor and Codex as my build team.
 
           </p>
 
@@ -141,6 +143,11 @@ export default async function Home() {
           </div>
 
         )}
+
+
+        {/* BRANDS, EXPERIENCE, SERVICES, ABOUT ME */}
+
+        <HomeSections />
 
       </section>
 

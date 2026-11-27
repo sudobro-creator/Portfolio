@@ -1,31 +1,37 @@
 import type { Language } from "./types";
 
 /* ================================================================
-   TYPES
+   PAGE TRANSLATOR
+
+   The site is written in English. When another language is
+   selected, every visible text on the page (and the accessible
+   attributes below) is translated in place.
+
+   - Every text node remembers its original English, so
+     switching back to English restores it instantly, and text
+     that is already translated is never sent again.
+   - Translations are kept in a per-language dictionary in
+     localStorage, so each string is only translated once.
+   - A MutationObserver (see PageTranslator.tsx) re-runs the
+     translator whenever new content appears: page changes,
+     menus, lightboxes, filtered galleries and so on.
 ================================================================ */
+
+type TargetLanguage = Exclude<Language, "en">;
 
 type TranslationResponse = {
   translations: string[];
-};
-
-type CachedTranslation = {
-  source: string[];
-  translated: string[];
-};
-
-type TextRecord = {
-  node: Text;
-  original: string;
-  prefix: string;
-  suffix: string;
 };
 
 /* ================================================================
    CONSTANTS
 ================================================================ */
 
-const CACHE_VERSION = "v1";
-const CACHE_PREFIX = "gizki-page-translation";
+const DICTIONARY_PREFIX = "gizki-translations:v2";
+
+// Strings per request, so long pages are split into
+// several smaller, more reliable requests.
+const BATCH_SIZE = 120;
 
 const ignoredTags = new Set([
   "SCRIPT",
@@ -38,7 +44,38 @@ const ignoredTags = new Set([
   "VIDEO",
   "AUDIO",
   "IFRAME",
+  "TEXTAREA",
 ]);
+
+const translatableAttributes = [
+  "aria-label",
+  "title",
+  "placeholder",
+  "alt",
+] as const;
+
+/* ================================================================
+   STATE
+================================================================ */
+
+type TextState = {
+  original: string;
+  applied: string;
+};
+
+const textStates = new WeakMap<Text, TextState>();
+const translatedTexts = new Set<Text>();
+
+const attributeStates = new WeakMap<
+  Element,
+  Map<string, TextState>
+>();
+const translatedElements = new Set<Element>();
+
+const dictionaries = new Map<
+  TargetLanguage,
+  Map<string, string>
+>();
 
 /* ================================================================
    HELPERS
@@ -53,7 +90,7 @@ function hasLetters(value: string): boolean {
 }
 
 function shouldIgnoreElement(
-  element: HTMLElement | null
+  element: Element | null
 ): boolean {
   if (!element) {
     return true;
@@ -63,351 +100,238 @@ function shouldIgnoreElement(
     return true;
   }
 
-  if (element.closest("[data-no-translate]")) {
-    return true;
-  }
-
-  if (element.closest("[contenteditable='true']")) {
-    return true;
-  }
-
-  return false;
+  return Boolean(
+    element.closest(
+      "[data-no-translate], [contenteditable='true'], svg"
+    )
+  );
 }
 
 /* ================================================================
-   COLLECT PAGE TEXT
-
-   We collect all normal text nodes from the rendered page.
-
-   We do NOT collect:
-   - scripts
-   - styles
-   - SVG content
-   - videos
-   - audio
-   - code
-   - anything marked data-no-translate
+   DICTIONARY
 ================================================================ */
 
-function collectTextRecords(): TextRecord[] {
-  const records: TextRecord[] = [];
+function dictionaryKey(language: TargetLanguage) {
+  return `${DICTIONARY_PREFIX}:${language}`;
+}
 
-  if (typeof document === "undefined") {
-    return records;
+function getDictionary(
+  language: TargetLanguage
+): Map<string, string> {
+  const existing = dictionaries.get(language);
+
+  if (existing) {
+    return existing;
   }
 
-  const root = document.body;
+  const dictionary = new Map<string, string>();
 
-  if (!root) {
-    return records;
+  try {
+    const raw = window.localStorage.getItem(
+      dictionaryKey(language)
+    );
+
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<
+        string,
+        string
+      >;
+
+      Object.entries(parsed).forEach(
+        ([source, translated]) => {
+          if (typeof translated === "string") {
+            dictionary.set(source, translated);
+          }
+        }
+      );
+    }
+  } catch {
+    // A broken or blocked cache just means we translate again.
   }
+
+  dictionaries.set(language, dictionary);
+
+  return dictionary;
+}
+
+function saveDictionary(language: TargetLanguage) {
+  try {
+    window.localStorage.setItem(
+      dictionaryKey(language),
+      JSON.stringify(
+        Object.fromEntries(getDictionary(language))
+      )
+    );
+  } catch {
+    // Storage may be full or blocked; translation still works.
+  }
+}
+
+/* ================================================================
+   COLLECT
+
+   Each entry knows its English source and how to write a
+   translated value back to the page.
+================================================================ */
+
+type Entry = {
+  source: string;
+  apply: (translated: string) => void;
+};
+
+function collectTextEntries(root: Element): Entry[] {
+  const entries: Entry[] = [];
 
   const walker = document.createTreeWalker(
     root,
     NodeFilter.SHOW_TEXT,
     {
       acceptNode(node) {
-        const parent = node.parentElement;
-
-        if (shouldIgnoreElement(parent)) {
+        if (shouldIgnoreElement(node.parentElement)) {
           return NodeFilter.FILTER_REJECT;
         }
 
-        const raw = node.nodeValue ?? "";
-        const normalized = normalizeText(raw);
+        const normalized = normalizeText(
+          node.nodeValue ?? ""
+        );
 
-        if (!normalized) {
-          return NodeFilter.FILTER_REJECT;
-        }
-
-        if (!hasLetters(normalized)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-
-        return NodeFilter.FILTER_ACCEPT;
+        return normalized && hasLetters(normalized)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
       },
     }
   );
 
-  let currentNode = walker.nextNode();
+  let current = walker.nextNode();
 
-  while (currentNode) {
-    const textNode = currentNode as Text;
-    const raw = textNode.nodeValue ?? "";
-    const normalized = normalizeText(raw);
+  while (current) {
+    const node = current as Text;
+    const raw = node.nodeValue ?? "";
+    const state = textStates.get(node);
 
-    const prefixMatch = raw.match(/^\s*/);
-    const suffixMatch = raw.match(/\s*$/);
+    /*
+     * If the node still shows our translation, its source is
+     * the English we stored. Otherwise React has rendered new
+     * English text into it, so that becomes the new source.
+     */
 
-    records.push({
-      node: textNode,
-      original: normalized,
-      prefix: prefixMatch?.[0] ?? "",
-      suffix: suffixMatch?.[0] ?? "",
+    const source =
+      state && raw === state.applied
+        ? state.original
+        : raw;
+
+    const normalized = normalizeText(source);
+    const prefix = source.match(/^\s*/)?.[0] ?? "";
+    const suffix = source.match(/\s*$/)?.[0] ?? "";
+
+    entries.push({
+      source: normalized,
+      apply: (translated) => {
+        const value = `${prefix}${translated}${suffix}`;
+
+        textStates.set(node, {
+          original: source,
+          applied: value,
+        });
+
+        translatedTexts.add(node);
+
+        if (node.nodeValue !== value) {
+          node.nodeValue = value;
+        }
+      },
     });
 
-    currentNode = walker.nextNode();
+    current = walker.nextNode();
   }
 
-  return records;
+  return entries;
 }
 
-/* ================================================================
-   UNIQUE STRINGS
+function collectAttributeEntries(root: Element): Entry[] {
+  const entries: Entry[] = [];
 
-   Example:
+  const selector = translatableAttributes
+    .map((attribute) => `[${attribute}]`)
+    .join(",");
 
-   If "Design" appears 5 times on the page,
-   Gemini receives it only once.
-================================================================ */
+  const elements = [
+    ...(root.matches(selector) ? [root] : []),
+    ...Array.from(root.querySelectorAll(selector)),
+  ];
 
-function getUniqueSourceStrings(
-  records: TextRecord[]
-): string[] {
-  return Array.from(
-    new Set(records.map((record) => record.original))
-  );
-}
-
-/* ================================================================
-   CACHE KEY
-================================================================ */
-
-function getCacheKey(
-  pathname: string,
-  language: Language
-): string {
-  return [
-    CACHE_PREFIX,
-    CACHE_VERSION,
-    pathname,
-    language,
-  ].join(":");
-}
-
-/* ================================================================
-   READ CACHE
-================================================================ */
-
-function readCache(
-  pathname: string,
-  language: Language
-): CachedTranslation | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    const key = getCacheKey(pathname, language);
-    const raw = window.localStorage.getItem(key);
-
-    if (!raw) {
-      return null;
-    }
-
-    const parsed = JSON.parse(raw) as CachedTranslation;
-
-    if (!Array.isArray(parsed.source)) {
-      return null;
-    }
-
-    if (!Array.isArray(parsed.translated)) {
-      return null;
-    }
-
-    if (
-      parsed.source.length !==
-      parsed.translated.length
-    ) {
-      return null;
-    }
-
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-/* ================================================================
-   WRITE CACHE
-================================================================ */
-
-function writeCache(
-  pathname: string,
-  language: Language,
-  value: CachedTranslation
-): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    const key = getCacheKey(pathname, language);
-
-    window.localStorage.setItem(
-      key,
-      JSON.stringify(value)
-    );
-  } catch {
-    /*
-      Ignore localStorage errors.
-
-      Translation can still work without caching.
-    */
-  }
-}
-
-/* ================================================================
-   CHECK WHETHER CACHE MATCHES CURRENT ENGLISH PAGE
-
-   If you edit the English page later, the old translation
-   should not be applied to the new text.
-================================================================ */
-
-function cacheMatchesSource(
-  cached: CachedTranslation,
-  source: string[]
-): boolean {
-  if (cached.source.length !== source.length) {
-    return false;
-  }
-
-  for (let index = 0; index < source.length; index += 1) {
-    if (cached.source[index] !== source[index]) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-/* ================================================================
-   APPLY TRANSLATIONS
-================================================================ */
-
-function applyTranslations(
-  records: TextRecord[],
-  source: string[],
-  translated: string[]
-): void {
-  const translationMap = new Map<string, string>();
-
-  source.forEach((sourceText, index) => {
-    const translatedText =
-      translated[index] ?? sourceText;
-
-    translationMap.set(
-      sourceText,
-      translatedText
-    );
-  });
-
-  records.forEach((record) => {
-    const translatedText =
-      translationMap.get(record.original);
-
-    if (translatedText === undefined) {
+  elements.forEach((element) => {
+    if (shouldIgnoreElement(element)) {
       return;
     }
 
-    record.node.nodeValue =
-      `${record.prefix}${translatedText}${record.suffix}`;
+    translatableAttributes.forEach((attribute) => {
+      const raw = element.getAttribute(attribute);
+
+      if (!raw || !hasLetters(raw)) {
+        return;
+      }
+
+      const states =
+        attributeStates.get(element) ??
+        new Map<string, TextState>();
+
+      const state = states.get(attribute);
+
+      const source =
+        state && raw === state.applied
+          ? state.original
+          : raw;
+
+      entries.push({
+        source: normalizeText(source),
+        apply: (translated) => {
+          states.set(attribute, {
+            original: source,
+            applied: translated,
+          });
+
+          attributeStates.set(element, states);
+          translatedElements.add(element);
+
+          if (element.getAttribute(attribute) !== translated) {
+            element.setAttribute(attribute, translated);
+          }
+        },
+      });
+    });
   });
+
+  return entries;
 }
 
 /* ================================================================
-   TRANSLATE CURRENT PAGE
+   FETCH MISSING TRANSLATIONS
 ================================================================ */
 
-export async function translateCurrentPage({
-  language,
-  pathname,
-  signal,
-}: {
-  language: Exclude<Language, "en">;
-  pathname: string;
-  signal?: AbortSignal;
-}): Promise<void> {
-  if (typeof window === "undefined") {
-    return;
-  }
+async function fetchTranslations(
+  texts: string[],
+  language: TargetLanguage,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const response = await fetch("/api/translate", {
+    method: "POST",
 
-  if (typeof document === "undefined") {
-    return;
-  }
+    headers: {
+      "Content-Type": "application/json",
+    },
 
-  /* --------------------------------------------------------------
-     1. COLLECT ALL PAGE TEXT
-  -------------------------------------------------------------- */
+    body: JSON.stringify({
+      targetLanguage: language,
+      pathname: window.location.pathname,
+      texts,
+    }),
 
-  const records = collectTextRecords();
-
-  if (records.length === 0) {
-    return;
-  }
-
-  /* --------------------------------------------------------------
-     2. REMOVE DUPLICATE STRINGS
-  -------------------------------------------------------------- */
-
-  const source = getUniqueSourceStrings(records);
-
-  if (source.length === 0) {
-    return;
-  }
-
-  /* --------------------------------------------------------------
-     3. CHECK LOCAL CACHE
-  -------------------------------------------------------------- */
-
-  const cached = readCache(
-    pathname,
-    language
-  );
-
-  if (
-    cached &&
-    cacheMatchesSource(cached, source)
-  ) {
-    applyTranslations(
-      records,
-      cached.source,
-      cached.translated
-    );
-
-    return;
-  }
-
-  /* --------------------------------------------------------------
-     4. SEND THE WHOLE PAGE IN ONE REQUEST
-  -------------------------------------------------------------- */
-
-  const response = await fetch(
-    "/api/translate",
-    {
-      method: "POST",
-
-      headers: {
-        "Content-Type": "application/json",
-      },
-
-      body: JSON.stringify({
-        targetLanguage: language,
-        pathname,
-        texts: source,
-      }),
-
-      signal,
-    }
-  );
-
-  /* --------------------------------------------------------------
-     5. HANDLE API ERROR
-  -------------------------------------------------------------- */
+    signal,
+  });
 
   if (!response.ok) {
-    let message =
-      `Translation failed with status ${response.status}.`;
+    let message = `Translation failed with status ${response.status}.`;
 
     try {
       const errorBody = (await response.json()) as {
@@ -418,71 +342,170 @@ export async function translateCurrentPage({
         message = errorBody.error;
       }
     } catch {
-      /*
-        Keep the default error message.
-      */
+      // Keep the default message.
     }
 
     throw new Error(message);
   }
 
-  /* --------------------------------------------------------------
-     6. READ TRANSLATION RESPONSE
-  -------------------------------------------------------------- */
+  const data = (await response.json()) as TranslationResponse;
 
-  const data =
-    (await response.json()) as TranslationResponse;
-
-  if (!Array.isArray(data.translations)) {
+  if (
+    !Array.isArray(data.translations) ||
+    data.translations.length !== texts.length ||
+    !data.translations.every(
+      (translation) => typeof translation === "string"
+    )
+  ) {
     throw new Error(
       "The translation service returned an invalid response."
     );
   }
 
-  if (
-    data.translations.length !==
-    source.length
-  ) {
-    throw new Error(
-      `Expected ${source.length} translations but received ${data.translations.length}.`
-    );
+  return data.translations;
+}
+
+/* ================================================================
+   TRANSLATE PAGE
+
+   Returns true if it had to call the translation service.
+================================================================ */
+
+export async function translatePage({
+  language,
+  signal,
+  cachedOnly = false,
+}: {
+  language: TargetLanguage;
+  signal?: AbortSignal;
+
+  // Apply known translations without calling the service.
+  cachedOnly?: boolean;
+}): Promise<boolean> {
+  const root = document.body;
+
+  if (!root) {
+    return false;
   }
 
-  const allTranslationsAreStrings =
-    data.translations.every(
-      (translation) =>
-        typeof translation === "string"
-    );
+  // Forget nodes that have left the page.
 
-  if (!allTranslationsAreStrings) {
-    throw new Error(
-      "The translation service returned an invalid translation."
-    );
-  }
-
-  /* --------------------------------------------------------------
-     7. CACHE RESULT
-  -------------------------------------------------------------- */
-
-  writeCache(
-    pathname,
-    language,
-    {
-      source,
-      translated: data.translations,
+  translatedTexts.forEach((node) => {
+    if (!node.isConnected) {
+      translatedTexts.delete(node);
     }
+  });
+
+  translatedElements.forEach((element) => {
+    if (!element.isConnected) {
+      translatedElements.delete(element);
+    }
+  });
+
+  const entries = [
+    ...collectTextEntries(root),
+    ...collectAttributeEntries(root),
+  ];
+
+  if (entries.length === 0) {
+    return false;
+  }
+
+  const dictionary = getDictionary(language);
+
+  const missing = Array.from(
+    new Set(
+      entries
+        .map((entry) => entry.source)
+        .filter((source) => !dictionary.has(source))
+    )
   );
 
-  /* --------------------------------------------------------------
-     8. APPLY TRANSLATION
+  /*
+   * Apply everything we already know straight away,
+   * so cached pages switch language instantly.
+   */
 
-     Only text nodes change.
-     The DOM structure remains untouched.
-  -------------------------------------------------------------- */
+  const applyKnown = () => {
+    entries.forEach((entry) => {
+      const translated = dictionary.get(entry.source);
 
-  applyTranslations(
-    records,
-    source,
-    data.translations
-  );
+      if (translated !== undefined) {
+        entry.apply(translated);
+      }
+    });
+  };
+
+  applyKnown();
+
+  if (
+    missing.length === 0 ||
+    cachedOnly
+  ) {
+    return false;
+  }
+
+  for (
+    let start = 0;
+    start < missing.length;
+    start += BATCH_SIZE
+  ) {
+    const batch = missing.slice(start, start + BATCH_SIZE);
+
+    const translations = await fetchTranslations(
+      batch,
+      language,
+      signal
+    );
+
+    batch.forEach((source, index) => {
+      dictionary.set(source, translations[index]);
+    });
+
+    saveDictionary(language);
+
+    // Show each batch as soon as it arrives.
+    applyKnown();
+  }
+
+  return true;
+}
+
+/* ================================================================
+   RESTORE ENGLISH
+================================================================ */
+
+export function restoreEnglish() {
+  translatedTexts.forEach((node) => {
+    const state = textStates.get(node);
+
+    if (
+      state &&
+      node.isConnected &&
+      node.nodeValue === state.applied
+    ) {
+      node.nodeValue = state.original;
+    }
+
+    textStates.delete(node);
+  });
+
+  translatedTexts.clear();
+
+  translatedElements.forEach((element) => {
+    const states = attributeStates.get(element);
+
+    states?.forEach((state, attribute) => {
+      if (
+        element.isConnected &&
+        element.getAttribute(attribute) === state.applied
+      ) {
+        element.setAttribute(attribute, state.original);
+      }
+    });
+
+    attributeStates.delete(element);
+  });
+
+  translatedElements.clear();
 }

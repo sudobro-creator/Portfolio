@@ -8,6 +8,10 @@ import CaseStudyContent from "@/components/case-study/CaseStudyContent";
 
 import KeepExploring from "@/components/case-study/KeepExploring";
 
+import CaseStudyCta from "@/components/case-study/CaseStudyCta";
+
+import SectionDivider from "@/components/SectionDivider";
+
 import type {
   CaseStudy,
   OtherCaseStudy,
@@ -99,6 +103,11 @@ export default async function CaseStudyPage({
             caseStudy
           }
         />
+
+
+        <SectionDivider className="case-study-divider" />
+
+        <CaseStudyCta />
 
 
         <KeepExploring

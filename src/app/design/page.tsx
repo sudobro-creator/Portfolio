@@ -56,6 +56,7 @@ export default async function DesignPage() {
 
         <DesignGallery
           items={designs}
+          showCategories
         />
 
       </section>

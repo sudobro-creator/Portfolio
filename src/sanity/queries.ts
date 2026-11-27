@@ -91,6 +91,7 @@ export const ALL_DESIGNS_QUERY = `
   *[
     _type == "designItem"
     && status == "published"
+    && showInAll != false
   ]
   | order(order asc) {
     _id,
@@ -100,6 +101,12 @@ export const ALL_DESIGNS_QUERY = `
     alt,
     order,
     embedUrl,
+    projectLink,
+    projectLinkLabel,
+
+    projectSlug {
+      current
+    },
 
     caseStudySlug {
       current
@@ -149,6 +156,12 @@ export const DESIGNS_BY_CATEGORY_QUERY = `
     alt,
     order,
     embedUrl,
+    projectLink,
+    projectLinkLabel,
+
+    projectSlug {
+      current
+    },
 
     caseStudySlug {
       current
@@ -314,6 +327,73 @@ export const OTHER_CASE_STUDIES_QUERY = `
         url,
         mimeType
       }
+    }
+  }
+`;
+
+
+
+/* ================================================================
+   PACKAGING PROJECT PAGE
+================================================================ */
+
+const PROJECT_MEDIA_SLOT = `{
+      mediaType,
+      alt,
+
+      image {
+        asset-> {
+          _id,
+          url,
+
+          metadata {
+            dimensions {
+              width,
+              height,
+              aspectRatio
+            }
+          }
+        }
+      },
+
+      video {
+        asset-> {
+          _id,
+          url,
+          mimeType
+        }
+      }
+    }`;
+
+
+export const PROJECT_BY_SLUG_QUERY = `
+  *[
+    _type == "designItem"
+    && status == "published"
+    && category == "packaging-designs"
+    && projectSlug.current == $slug
+  ][0] {
+    _id,
+    title,
+    projectBrand,
+    projectIntro,
+    projectGoal,
+    projectResearch,
+    projectResult,
+    projectLink,
+    projectLinkLabel,
+
+    projectMedia {
+      hero ${PROJECT_MEDIA_SLOT},
+      goal ${PROJECT_MEDIA_SLOT},
+      pairOneLeft ${PROJECT_MEDIA_SLOT},
+      pairOneRight ${PROJECT_MEDIA_SLOT},
+      research ${PROJECT_MEDIA_SLOT},
+      resultOne ${PROJECT_MEDIA_SLOT},
+      resultTwo ${PROJECT_MEDIA_SLOT},
+      banner ${PROJECT_MEDIA_SLOT},
+      pairTwoLeft ${PROJECT_MEDIA_SLOT},
+      pairTwoRight ${PROJECT_MEDIA_SLOT}
     }
   }
 `;

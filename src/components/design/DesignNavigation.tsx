@@ -16,6 +16,10 @@ import {
   designCategories,
 } from "@/data/designCategories";
 
+import {
+  playClickSound,
+} from "@/components/sound/clickSound";
+
 
 export default function DesignNavigation() {
   const router =
@@ -89,6 +93,10 @@ export default function DesignNavigation() {
       if (key === "A") {
 
         event.preventDefault();
+
+        if (pathname !== "/design") {
+          playClickSound();
+        }
 
         router.push(
           "/design"
@@ -165,6 +173,13 @@ export default function DesignNavigation() {
         nextIndex;
 
 
+      if (
+        matches[nextIndex].slug !==
+        currentSlug
+      ) {
+        playClickSound();
+      }
+
       router.push(
         `/design/${matches[nextIndex].slug}`
       );
@@ -189,6 +204,7 @@ export default function DesignNavigation() {
 
   }, [
     router,
+    pathname,
     currentSlug,
   ]);
 

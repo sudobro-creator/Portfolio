@@ -4,6 +4,8 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+import SectionDivider from "@/components/SectionDivider";
+
 import type {
   OtherCaseStudy,
 } from "./types";
@@ -24,119 +26,125 @@ export default function KeepExploring({
 
 
   return (
-    <section className="keep-exploring">
+    <>
 
-      <div className="keep-exploring-heading">
+      <SectionDivider className="case-study-divider" />
 
-        <h2>
-          Keep exploring
-        </h2>
+      <section className="keep-exploring">
 
+        <div className="keep-exploring-heading">
 
-        <Link href="/design/case-studies">
-          View all
-        </Link>
-
-      </div>
+          <h2>
+            Keep exploring
+          </h2>
 
 
-      <div className="keep-exploring-grid">
+          <Link href="/design/case-studies">
+            View all
+          </Link>
 
-        {items.map(
-          (
-            item
-          ) => {
+        </div>
 
-            const slug =
+
+        <div className="keep-exploring-grid">
+
+          {items.map(
+            (
               item
-                .caseStudySlug
-                ?.current;
+            ) => {
+
+              const slug =
+                item
+                  .caseStudySlug
+                  ?.current;
 
 
-            if (!slug) {
-              return null;
-            }
+              if (!slug) {
+                return null;
+              }
 
 
-            return (
-              <Link
-                key={
-                  item._id
-                }
-                href={
-                  `/design/case-studies/${slug}`
-                }
-                className="keep-exploring-card"
-              >
+              return (
+                <Link
+                  key={
+                    item._id
+                  }
+                  href={
+                    `/design/case-studies/${slug}`
+                  }
+                  className="keep-exploring-card"
+                >
 
-                <div className="keep-exploring-media">
+                  <div className="keep-exploring-media">
 
-                  {item.mediaType ===
-                    "image" &&
-                    item.image
-                      ?.asset
-                      ?.url && (
+                    {item.mediaType ===
+                      "image" &&
+                      item.image
+                        ?.asset
+                        ?.url && (
 
-                    <img
-                      src={
-                        item.image
-                          .asset
-                          .url
-                      }
-                      alt={
-                        item.alt ||
+                      <img
+                        src={
+                          item.image
+                            .asset
+                            .url
+                        }
+                        alt={
+                          item.alt ||
+                          item.title
+                        }
+                      />
+
+                    )}
+
+
+                    {item.mediaType ===
+                      "video" &&
+                      item.video
+                        ?.asset
+                        ?.url && (
+
+                      <video
+                        src={
+                          item.video
+                            .asset
+                            .url
+                        }
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                      />
+
+                    )}
+
+                  </div>
+
+
+                  <div className="keep-exploring-label">
+
+                    <span>
+                      {
                         item.title
                       }
+                    </span>
+
+
+                    <ArrowRight
+                      size={19}
                     />
 
-                  )}
+                  </div>
 
+                </Link>
+              );
+            }
+          )}
 
-                  {item.mediaType ===
-                    "video" &&
-                    item.video
-                      ?.asset
-                      ?.url && (
+        </div>
 
-                    <video
-                      src={
-                        item.video
-                          .asset
-                          .url
-                      }
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
+      </section>
 
-                  )}
-
-                </div>
-
-
-                <div className="keep-exploring-label">
-
-                  <span>
-                    {
-                      item.title
-                    }
-                  </span>
-
-
-                  <ArrowRight
-                    size={19}
-                  />
-
-                </div>
-
-              </Link>
-            );
-          }
-        )}
-
-      </div>
-
-    </section>
+    </>
   );
 }

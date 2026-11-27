@@ -27,7 +27,7 @@ export default function SidebarFooter() {
 
         <a href="mailto:gizkidesigns@gmail.com">
 
-          <span>
+          <span data-no-translate>
             gizkidesigns@gmail.com
           </span>
 
@@ -64,7 +64,7 @@ export default function SidebarFooter() {
           rel="noreferrer"
         >
 
-          <span>
+          <span data-no-translate>
             /in/Samuel Nwankwoala
           </span>
 
@@ -84,7 +84,7 @@ export default function SidebarFooter() {
 
         <div className="contact-label">
 
-          <span className="x-logo">
+          <span className="x-logo" data-no-translate>
             𝕏
           </span>
 
@@ -100,7 +100,7 @@ export default function SidebarFooter() {
           rel="noreferrer"
         >
 
-          <span>
+          <span data-no-translate>
             gizkidesigns
           </span>
 
@@ -118,7 +118,7 @@ export default function SidebarFooter() {
 
       <div className="copyright">
 
-        <span>
+        <span data-no-translate>
           Gizkidesigns
         </span>
 

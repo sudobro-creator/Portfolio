@@ -7,9 +7,9 @@ globalThis.__BUILD_MANIFEST = {
     "static/chunks/0cz1d0mv5g_q7.js"
   ],
   "lowPriorityFiles": [
-    "static/ZNAXmmNX0oBtae-PB7hyH/_buildManifest.js",
-    "static/ZNAXmmNX0oBtae-PB7hyH/_ssgManifest.js",
-    "static/ZNAXmmNX0oBtae-PB7hyH/_clientMiddlewareManifest.js"
+    "static/iVHeZfbQvDiOx40kBR6Kc/_buildManifest.js",
+    "static/iVHeZfbQvDiOx40kBR6Kc/_ssgManifest.js",
+    "static/iVHeZfbQvDiOx40kBR6Kc/_clientMiddlewareManifest.js"
   ],
   "rootMainFiles": [
     "static/chunks/1f424c_zcdqsc.js",
@@ -105,19 +105,7 @@ globalThis.__BUILD_MANIFEST = {
         494553
       ]
     },
-    "/pricing/page": {
-      "otherChunks": [
-        "static/chunks/1f424c_zcdqsc.js",
-        "static/chunks/3wayrgbgiyx79.js",
-        "static/chunks/3m6qowlz-zzc2.js",
-        "static/chunks/0i8eef_83jjb7.js",
-        "static/chunks/21d2ksq_nydfo.js"
-      ],
-      "runtimeModuleIds": [
-        494553
-      ]
-    },
-    "/pricing/[slug]/page": {
+    "/design/packaging-designs/[slug]/page": {
       "otherChunks": [
         "static/chunks/1f424c_zcdqsc.js",
         "static/chunks/3wayrgbgiyx79.js",

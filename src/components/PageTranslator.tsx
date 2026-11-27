@@ -2,7 +2,6 @@
 
 import {
   useEffect,
-  useRef,
   useState,
 } from "react";
 
@@ -15,8 +14,28 @@ import {
 } from "@/i18n/LanguageProvider";
 
 import {
-  translateCurrentPage,
+  restoreEnglish,
+  translatePage,
 } from "@/i18n/pageTranslator";
+
+
+/*
+ * Set by the inline script in layout.tsx so a visitor who chose
+ * French or German doesn't see a flash of English on load.
+ */
+
+const PENDING_CLASS =
+  "translation-pending";
+
+
+function revealPage() {
+  document
+    .documentElement
+    .classList
+    .remove(
+      PENDING_CLASS
+    );
+}
 
 
 export default function PageTranslator() {
@@ -38,10 +57,6 @@ export default function PageTranslator() {
     useState(false);
 
 
-  const requestId =
-    useRef(0);
-
-
   useEffect(() => {
     if (!isReady) {
       return;
@@ -49,159 +64,172 @@ export default function PageTranslator() {
 
 
     /*
-     * English is the source language.
-     *
-     * When switching back from another language,
-     * reloading restores the original React/Sanity
-     * English content cleanly without translating
-     * backwards.
+     * English is the source language:
+     * put every original text back.
      */
 
     if (
       language === "en"
     ) {
-      const currentDocumentLanguage =
-        document
-          .documentElement
-          .dataset
-          .translatedLanguage;
+      restoreEnglish();
 
-
-      if (
-        currentDocumentLanguage &&
-        currentDocumentLanguage !==
-          "en"
-      ) {
-        document
-          .documentElement
-          .dataset
-          .translatedLanguage =
-          "en";
-
-
-        window.location.reload();
-      }
-
+      revealPage();
 
       return;
     }
 
 
-    const currentRequest =
-      ++requestId.current;
-
-
     const controller =
       new AbortController();
 
+    let running = false;
+
+    let runAgain = false;
+
+    let debounce:
+      ReturnType<typeof setTimeout> | undefined;
+
+    /*
+     * After a failed request, wait before calling the
+     * service again so a broken connection or missing key
+     * doesn't send a request on every page change.
+     */
+
+    let retryAfter = 0;
+
+
+    /*
+     * One pass at a time. Changes that arrive while a pass
+     * is running trigger exactly one more pass afterwards.
+     */
 
     const run =
       async () => {
 
-        setTranslating(
-          true
-        );
+        if (running) {
+          runAgain = true;
+
+          return;
+        }
 
 
-        document
-          .documentElement
-          .classList
-          .add(
-            "page-is-translating"
-          );
-
-
-        /*
-         * Give React/Sanity a moment to finish rendering
-         * the newly navigated page before collecting text.
-         */
-
-        await new Promise<void>(
-          (resolve) => {
-            window.requestAnimationFrame(
-              () => {
-                window.requestAnimationFrame(
-                  () => {
-                    resolve();
-                  }
-                );
-              }
-            );
-          }
-        );
+        running = true;
 
 
         try {
-          await translateCurrentPage({
-            language,
-            pathname,
-            signal:
-              controller.signal,
-          });
+          do {
+            runAgain = false;
 
 
-          if (
-            currentRequest ===
-            requestId.current
-          ) {
-            document
-              .documentElement
-              .dataset
-              .translatedLanguage =
-              language;
-          }
+            const pass =
+              translatePage({
+                language,
+                signal:
+                  controller.signal,
+                cachedOnly:
+                  Date.now() < retryAfter,
+              });
+
+
+            // Only show the indicator if we have to wait
+            // for the translation service.
+
+            const indicator =
+              setTimeout(
+                () => {
+                  setTranslating(true);
+                },
+                150
+              );
+
+
+            try {
+              await pass;
+            } finally {
+              clearTimeout(indicator);
+            }
+
+          } while (
+            runAgain &&
+            !controller.signal.aborted
+          );
 
         } catch (error) {
 
           if (
-            error instanceof
-              DOMException &&
-            error.name ===
-              "AbortError"
+            !(
+              error instanceof
+                DOMException &&
+              error.name ===
+                "AbortError"
+            )
           ) {
-            return;
+            retryAfter =
+              Date.now() + 30000;
+
+            console.error(
+              "Page translation failed:",
+              error
+            );
           }
-
-
-          console.error(
-            "Page translation failed:",
-            error
-          );
 
         } finally {
 
-          if (
-            currentRequest ===
-            requestId.current
-          ) {
-            setTranslating(
-              false
-            );
+          running = false;
 
+          setTranslating(false);
 
-            document
-              .documentElement
-              .classList
-              .remove(
-                "page-is-translating"
-              );
-          }
+          revealPage();
+
         }
       };
+
+
+    /*
+     * Translate anything new that React renders:
+     * page changes, menus, lightboxes, filtered galleries.
+     */
+
+    const observer =
+      new MutationObserver(() => {
+
+        clearTimeout(debounce);
+
+        debounce =
+          setTimeout(
+            run,
+            120
+          );
+
+      });
+
+
+    observer.observe(
+      document.body,
+      {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: [
+          "aria-label",
+          "title",
+          "placeholder",
+          "alt",
+        ],
+      }
+    );
 
 
     run();
 
 
     return () => {
-      controller.abort();
+      observer.disconnect();
 
-      document
-        .documentElement
-        .classList
-        .remove(
-          "page-is-translating"
-        );
+      clearTimeout(debounce);
+
+      controller.abort();
     };
 
   }, [

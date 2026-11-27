@@ -1,6 +1,13 @@
 {
   "pages": {},
-  "app": {},
-  "appUsingSizeAdjust": false,
+  "app": {
+    "[project]/src/app/studio/[[...tool]]/page": [
+      "static/media/Satoshi_Regular-s.p.3an837ewdnfit.woff2",
+      "static/media/Satoshi_Medium-s.p.06af3cs-pe7_d.woff2",
+      "static/media/Satoshi_Bold-s.p.0ves3_tkrm5oo.woff2",
+      "static/media/ChangaOne_Regular-s.p.0u6l-ikx3e5fb.woff2"
+    ]
+  },
+  "appUsingSizeAdjust": true,
   "pagesUsingSizeAdjust": false
 }

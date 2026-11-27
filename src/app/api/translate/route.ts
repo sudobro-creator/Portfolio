@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+} from "@google/genai";
 
 /* ================================================================
    RUNTIME
@@ -43,6 +46,164 @@ type RequestBody = {
 type TranslationResult = {
   translations: string[];
 };
+
+/* ================================================================
+   SERVER CACHE
+
+   Keeps recent translations in memory while the server
+   instance is warm, so popular strings (navigation, footer)
+   aren't sent to Gemini again for every visitor.
+================================================================ */
+
+const MAX_CACHE_ENTRIES = 5000;
+
+const serverCache =
+  new Map<string, string>();
+
+function cacheKey(
+  language: TargetLanguage,
+  text: string
+) {
+  return `${language}\u0000${text}`;
+}
+
+function remember(
+  language: TargetLanguage,
+  text: string,
+  translation: string
+) {
+  if (
+    serverCache.size >=
+    MAX_CACHE_ENTRIES
+  ) {
+    const oldest =
+      serverCache.keys().next().value;
+
+    if (oldest !== undefined) {
+      serverCache.delete(oldest);
+    }
+  }
+
+  serverCache.set(
+    cacheKey(language, text),
+    translation
+  );
+}
+
+
+/* ================================================================
+   MODEL FALLBACK
+
+   Fast models that support structured JSON output. They are
+   tried in order after GEMINI_TRANSLATION_MODEL.
+================================================================ */
+
+const FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+];
+
+
+// How long to skip a model after it was busy or failed.
+const MODEL_COOLDOWN_MS = 5 * 60 * 1000;
+
+// Give up on one model and try the next after this long.
+const MODEL_TIMEOUT_MS = 20000;
+
+const modelCooldowns =
+  new Map<string, number>();
+
+
+/*
+ * Busy (503), over quota (429), retired (404) or a server
+ * error (500): worth trying the next model.
+ */
+
+function shouldTryNextModel(
+  error: unknown
+) {
+  const message =
+    error instanceof Error
+      ? error.message
+      : String(error);
+
+  return /"code":\s*(404|429|500|503|504)|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|DEADLINE_EXCEEDED|timed? ?out|aborted/i.test(
+    message
+  );
+}
+
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  models: string[],
+  prompt: string,
+  schema: Record<string, unknown>
+) {
+  let lastError: unknown;
+
+  const available =
+    models.filter(
+      (model) =>
+        (modelCooldowns.get(model) ?? 0) <
+        Date.now()
+    );
+
+  // If every model is cooling down, try them all anyway.
+
+  for (const model of available.length > 0 ? available : models) {
+    try {
+      return await ai.models.generateContent({
+        model,
+
+        contents: prompt,
+
+        config: {
+          // We move on to the next model ourselves,
+          // so don't let the SDK retry a busy one.
+          httpOptions: {
+            timeout: MODEL_TIMEOUT_MS,
+
+            retryOptions: {
+              attempts: 1,
+            },
+          },
+
+          temperature: 0.2,
+
+          // Translation doesn't need deep reasoning,
+          // and low thinking keeps responses fast.
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+
+          responseMimeType:
+            "application/json",
+
+          responseJsonSchema:
+            schema,
+        },
+      });
+    } catch (error) {
+      lastError = error;
+
+      if (!shouldTryNextModel(error)) {
+        throw error;
+      }
+
+      modelCooldowns.set(
+        model,
+        Date.now() + MODEL_COOLDOWN_MS
+      );
+
+      console.warn(
+        `Translation model ${model} unavailable, trying the next one.`
+      );
+    }
+  }
+
+  throw lastError;
+}
+
 
 /* ================================================================
    LANGUAGE VALIDATION
@@ -193,7 +354,7 @@ export async function POST(
       );
     }
 
-    const texts =
+    const requestedTexts =
       body.texts;
 
     /* ============================================================
@@ -201,7 +362,7 @@ export async function POST(
     ============================================================ */
 
     const totalCharacters =
-      texts.reduce(
+      requestedTexts.reduce(
         (total, text) => {
           return (
             total +
@@ -236,6 +397,49 @@ export async function POST(
       ];
 
     /* ============================================================
+       ONLY TRANSLATE WHAT ISN'T CACHED
+    ============================================================ */
+
+    const texts =
+      Array.from(
+        new Set(
+          requestedTexts.filter(
+            (text) =>
+              !serverCache.has(
+                cacheKey(
+                  targetLanguage,
+                  text
+                )
+              )
+          )
+        )
+      );
+
+
+    const respondFromCache =
+      () =>
+        NextResponse.json({
+          translations:
+            requestedTexts.map(
+              (text) =>
+                serverCache.get(
+                  cacheKey(
+                    targetLanguage,
+                    text
+                  )
+                ) ?? text
+            ),
+        } satisfies TranslationResult);
+
+
+    if (
+      texts.length === 0
+    ) {
+      return respondFromCache();
+    }
+
+
+    /* ============================================================
        GEMINI CLIENT
     ============================================================ */
 
@@ -245,15 +449,25 @@ export async function POST(
       });
 
     /* ============================================================
-       MODEL
+       MODELS
 
-       Current Gemini Flash model.
+       Your configured model is tried first. If it is busy,
+       over quota or unavailable, the next one is used.
     ============================================================ */
 
-    const model =
-      process.env
-        .GEMINI_TRANSLATION_MODEL ||
-      "gemini-3.8-flash";
+    const models =
+      Array.from(
+        new Set(
+          [
+            process.env
+              .GEMINI_TRANSLATION_MODEL,
+            ...FALLBACK_MODELS,
+          ].filter(
+            (model): model is string =>
+              Boolean(model)
+          )
+        )
+      );
 
     /* ============================================================
        PAGE TRANSLATION PROMPT
@@ -298,70 +512,86 @@ STRICT RULES:
    - buttons
    - calls to action
    - design categories
-   - pricing descriptions
-   - pricing deliverables
    - case-study section names
    - case-study descriptions
    - general interface copy.
 
 7. Preserve punctuation where appropriate.
 
-8. The input contains an ordered array called "texts".
+8. Keep slashes, @handles, file paths and anything that looks like a username exactly as written. Never URL-encode text.
 
-9. Return EXACTLY ONE translated string for every source string.
+9. Use the established terms for design work. In German, "Product Design" is "Produktdesign" and "Design System" is "Designsystem". In French, "Product Design" is "Design produit" and "case study" is "étude de cas".
 
-10. Preserve the exact array order.
+10. The input is a JSON object whose keys are numbers ("0", "1", "2" …) and whose values are the English strings.
 
-11. Never combine multiple source strings.
+11. Return a JSON object with exactly the same keys, where each value is the translation of the string with that key.
 
-12. Never split a source string.
+12. Never combine, split, skip or reorder strings. If a string should remain unchanged, return it exactly as given.
 
-13. If a string should remain unchanged, return that exact string.
-
-14. Do not return explanations.
-
-15. Do not return notes.
-
-16. Do not return markdown.
-
-17. Do not add any text before or after the JSON.
-
-18. Your complete response MUST be valid JSON with exactly this structure:
-
-{"translations":["translation 1","translation 2"]}
-
-The translations array MUST contain exactly ${texts.length} items.
+13. Return only the JSON object, with no explanations, notes or markdown.
 
 Current website route:
 ${body.pathname || "/"}
 
 Page text:
 
-${JSON.stringify({
-  texts,
-})}
+${JSON.stringify(
+  Object.fromEntries(
+    texts.map(
+      (text, index) => [
+        String(index),
+        text,
+      ]
+    )
+  )
+)}
 `.trim();
 
     /* ============================================================
-       ONE GEMINI REQUEST FOR THE ENTIRE PAGE
+       ONE GEMINI REQUEST
 
-       Google currently recommends the Interactions API for
-       Gemini 3.8 Flash.
+       Structured output makes Gemini return JSON
+       that matches the schema below.
     ============================================================ */
 
-    const interaction =
-      await ai.interactions.create({
-        model,
+    const response =
+      await generateWithFallback(
+        ai,
+        models,
+        prompt,
+        {
+          type: "object",
 
-        input: prompt,
-      });
+          // One required key per string, so the model
+          // can't skip or merge any of them.
+          properties:
+            Object.fromEntries(
+              texts.map(
+                (_, index) => [
+                  String(index),
+                  {
+                    type: "string",
+                  },
+                ]
+              )
+            ),
+
+          required:
+            texts.map(
+              (_, index) =>
+                String(index)
+            ),
+
+          additionalProperties: false,
+        }
+      );
 
     /* ============================================================
        RESPONSE
     ============================================================ */
 
     const responseText =
-      interaction.output_text;
+      response.text;
 
     if (!responseText) {
       throw new Error(
@@ -380,89 +610,52 @@ ${JSON.stringify({
 
     if (
       typeof parsed !== "object" ||
-      parsed === null
+      parsed === null ||
+      Array.isArray(parsed)
     ) {
       throw new Error(
         "Gemini returned invalid JSON."
       );
     }
 
-    if (
-      !(
-        "translations" in parsed
-      )
-    ) {
-      throw new Error(
-        "Gemini response does not contain a translations array."
-      );
-    }
+    /* ============================================================
+       MATCH EACH TRANSLATION TO ITS SOURCE BY KEY
+
+       If a value is ever missing, keep the English
+       rather than failing the whole page.
+    ============================================================ */
+
+    const byKey =
+      parsed as Record<string, unknown>;
 
     const translations =
-      parsed.translations;
+      texts.map(
+        (text, index) => {
+          const value =
+            byKey[String(index)];
 
-    /* ============================================================
-       VALIDATE ARRAY
-    ============================================================ */
-
-    if (
-      !Array.isArray(
-        translations
-      )
-    ) {
-      throw new Error(
-        "Gemini did not return a valid translations array."
-      );
-    }
-
-    const allStrings =
-      translations.every(
-        (item) => {
-          return (
-            typeof item ===
-            "string"
-          );
+          return typeof value === "string" &&
+            value.trim()
+            ? value
+            : text;
         }
       );
-
-    if (!allStrings) {
-      throw new Error(
-        "Gemini returned an invalid translation value."
-      );
-    }
-
-    /* ============================================================
-       VERIFY EXACT COUNT
-
-       This is extremely important.
-
-       Source:
-       0 -> translation 0
-       1 -> translation 1
-       2 -> translation 2
-       etc.
-    ============================================================ */
-
-    if (
-      translations.length !==
-      texts.length
-    ) {
-      throw new Error(
-        `Expected ${texts.length} translations but Gemini returned ${translations.length}.`
-      );
-    }
 
     /* ============================================================
        SUCCESS
     ============================================================ */
 
-    const result:
-      TranslationResult = {
-        translations,
-      };
-
-    return NextResponse.json(
-      result
+    texts.forEach(
+      (text, index) => {
+        remember(
+          targetLanguage,
+          text,
+          translations[index]
+        );
+      }
     );
+
+    return respondFromCache();
   } catch (error) {
     /* ============================================================
        SERVER ERROR

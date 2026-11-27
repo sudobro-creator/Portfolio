@@ -6,13 +6,13 @@ export type DesignCategory = {
 
 export const designCategories: DesignCategory[] = [
   {
-    name: "Case studies",
+    name: "Case Studies",
     slug: "case-studies",
     shortcut: "C",
   },
 
   {
-    name: "Product",
+    name: "Product Design",
     slug: "product",
     shortcut: "P",
   },
@@ -24,21 +24,21 @@ export const designCategories: DesignCategory[] = [
   },
 
   {
-    name: "Brand",
+    name: "Launch Videos",
+    slug: "launch-videos",
+    shortcut: "L",
+  },
+
+  {
+    name: "Brand Identity",
     slug: "brand",
     shortcut: "B",
   },
 
   {
-    name: "Poster",
-    slug: "poster",
+    name: "Packaging & Custom Graphics",
+    slug: "packaging-designs",
     shortcut: "P",
-  },
-
-  {
-    name: "Custom Graphics",
-    slug: "custom-graphics",
-    shortcut: "C",
   },
 
   {
@@ -48,38 +48,8 @@ export const designCategories: DesignCategory[] = [
   },
 
   {
-    name: "Print Out",
+    name: "Printouts",
     slug: "print-out",
     shortcut: "P",
-  },
-
-  {
-    name: "Explorations",
-    slug: "explorations",
-    shortcut: "E",
-  },
-
-  {
-    name: "Icons",
-    slug: "icons",
-    shortcut: "I",
-  },
-
-  {
-    name: "Video Editing",
-    slug: "video-editing",
-    shortcut: "V",
-  },
-
-  {
-    name: "Motion Graphics",
-    slug: "motion-graphics",
-    shortcut: "M",
-  },
-
-  {
-    name: "Packaging Designs",
-    slug: "packaging-designs",
-    shortcut: "D",
   },
 ];
